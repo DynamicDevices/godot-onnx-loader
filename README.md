@@ -181,6 +181,13 @@ unzip, copy `addons/onnx_loader/` into your project.
 |-----|----------|
 | `*-assetlib.zip` | Linux + Windows + macOS arm64 + Android arm64 (debug + release) + ORT |
 | `*-linux-x86_64.zip` | Linux only (smaller) |
+| `*-linux-arm64.zip` | Linux ARM64 debug + release, including Steam Frame |
+
+Choose the matching Linux archive for a target project. The Linux archives
+each bundle their architecture's `libonnxruntime.so.1` at the same relative
+path, so install only one of them at a time. The ARM64 release job builds ONNX
+Runtime from the same pinned source as the x86-64 job and checks loading,
+inference and shutdown with an ARM64 Godot executable.
 
 ORT loads from the addon’s own `bin/` (no env vars for normal use).
 

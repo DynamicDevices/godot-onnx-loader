@@ -1,0 +1,83 @@
+name: Linux ARM64
+
+on:
+  workflow_call:
+    inputs:
+      package-version:
+        type: string
+        required: true
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/linux-arm64.yml'
+      - 'addons/onnx_loader/**'
+      - 'godot-cpp'
+      - 'SConstruct'
+      - 'src/**'
+      - 'tools/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04-arm
+    env:
+      ORT_ROOT: ${{ github.workspace }}/.ort-source-install
+      ORT_BUNDLE: '1'
+      ORT_COMMIT: 5630b081cd25e4eccc7516a652ff956e51676794
+      SCONS_CACHE: ${{ github.workspace }}/.scons-cache
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v5
+        with:
+          path: |
+            .ort-src
+            .scons-cache
+          key: linux-arm64-${{ env.ORT_COMMIT }}-${{ hashFiles('SConstruct', 'src/**', 'godot-cpp/SConstruct') }}-${{ github.sha }}
+          restore-keys: linux-arm64-${{ env.ORT_COMMIT }}-
+      - run: python -m pip install scons
+      - name: Build native ARM64 runtime and loader
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          mkdir -p "$SCONS_CACHE"
+          ORT_TARGET=host bash tools/build_ort_from_source.sh
+          scons -j"$(nproc)" platform=linux arch=arm64 target=template_debug smoke-csv smoke-dlopen-ort
+          scons -j"$(nproc)" platform=linux arch=arm64 target=template_release
+          for elf in addons/onnx_loader/bin/libonnx_loader.linux.template_{debug,release}.arm64.so \
+            addons/onnx_loader/bin/libonnxruntime.so.1; do
+            readelf -h "$elf" | awk '/Machine:/ && /AArch64/ {ok=1} END {exit !ok}'
+          done
+          python tools/clear_ort_execstack.py --check addons/onnx_loader/bin/libonnxruntime.so.1
+      - name: Godot ARM64 inference and shutdown smoke
+        run: |
+          set -euo pipefail
+          version=4.6.1
+          godot_name="Godot_v${version}-stable_linux.arm64"
+          curl -fLSs --retry 3 "https://github.com/godotengine/godot-builds/releases/download/${version}-stable/${godot_name}.zip" -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          GODOT_BIN="$RUNNER_TEMP/$godot_name" bash tools/godot_csv_smoke.sh
+      - name: Package Linux ARM64 addon
+        env:
+          PKG_VER: ${{ inputs.package-version || github.sha }}
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          mkdir -p "$stage/addons/onnx_loader/bin"
+          cp addons/onnx_loader/onnx_loader.gdextension addons/onnx_loader/README.md \
+            addons/onnx_loader/LICENSE.onnxruntime "$stage/addons/onnx_loader/"
+          cp LICENSE "$stage/addons/onnx_loader/LICENSE"
+          cp -L addons/onnx_loader/bin/libonnx_loader.linux.template_{debug,release}.arm64.so \
+            addons/onnx_loader/bin/libonnxruntime.so.1 "$stage/addons/onnx_loader/bin/"
+          (cd "$stage" && zip -qr "$RUNNER_TEMP/godot-onnx-loader-${PKG_VER}-linux-arm64.zip" addons)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-arm64-package
+          path: ${{ runner.temp }}/godot-onnx-loader-*-linux-arm64.zip
+          if-no-files-found: error

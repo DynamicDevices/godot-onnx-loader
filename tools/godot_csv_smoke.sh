@@ -91,6 +91,7 @@ _has_ort_prefix() {
 _has_addon_bin() {
 	local b="$ROOT/demo/addons/onnx_loader/bin"
 	[[ -f "$b/libonnx_loader.linux.template_debug.x86_64.so" ]] \
+		|| [[ -f "$b/libonnx_loader.linux.template_debug.arm64.so" ]] \
 		|| [[ -f "$b/libonnx_loader.windows.template_debug.x86_64.dll" ]] \
 		|| [[ -d "$b/libonnx_loader.macos.template_debug.framework" ]]
 }

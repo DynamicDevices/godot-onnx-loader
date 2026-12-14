@@ -10,6 +10,11 @@ env:
   ORT_COMMIT: 5630b081cd25e4eccc7516a652ff956e51676794
 
 jobs:
+  build-linux-arm64:
+    uses: ./.github/workflows/linux-arm64.yml
+    with:
+      package-version: ${{ github.ref_name }}
+
   build-linux:
     runs-on: ubuntu-latest
     env:
@@ -251,7 +256,7 @@ jobs:
           key: rel-scons-android-${{ hashFiles('godot-cpp/bindings.py', 'godot-cpp/SConstruct', 'SConstruct', 'src/**') }}-${{ github.sha }}
 
   assetlib-package:
-    needs: [build-linux, build-windows, build-macos, build-android]
+    needs: [build-linux, build-linux-arm64, build-windows, build-macos, build-android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -263,6 +268,10 @@ jobs:
         with:
           name: bins-linux
           path: addons/onnx_loader/bin
+      - uses: actions/download-artifact@v7
+        with:
+          name: linux-arm64-package
+          path: release-arm64
       - uses: actions/download-artifact@v7
         with:
           name: bins-windows
@@ -295,11 +304,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          arm_zip="release-arm64/godot-onnx-loader-${GITHUB_REF_NAME}-linux-arm64.zip"
+          test -f "$arm_zip"
           notes="$(cat <<EOF
           Asset Library zip for Godot **4.6+**.
 
           - \`godot-onnx-loader-${GITHUB_REF_NAME}-assetlib.zip\` — **Linux + Windows + macOS arm64 + Android arm64** (debug + release), built from pinned ONNX Runtime ${{ env.ORT_VER }} source
           - \`godot-onnx-loader-${GITHUB_REF_NAME}-linux-x86_64.zip\` — Linux-only (smaller)
+          - \`godot-onnx-loader-${GITHUB_REF_NAME}-linux-arm64.zip\` — Linux ARM64, including Steam Frame
 
           Unzip and copy \`addons/onnx_loader/\` into your Godot project. No \`scons\` required.
 
@@ -307,9 +319,9 @@ jobs:
           EOF
           )"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$ZIP" "$ZIP_LINUX" --clobber
+            gh release upload "$GITHUB_REF_NAME" "$ZIP" "$ZIP_LINUX" "$arm_zip" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "$ZIP" "$ZIP_LINUX" \
+            gh release create "$GITHUB_REF_NAME" "$ZIP" "$ZIP_LINUX" "$arm_zip" \
               --title "$GITHUB_REF_NAME — Asset Library (multi-platform)" \
               --notes "$notes"
           fi
